@@ -19,6 +19,8 @@ mmassx (6.0.1+git20261128.b1e521d-1) UNRELEASED; urgency=medium
     uses it.
   * Exclude the prebuilt Windows binary mspy/calculations.pyd from the
     source (Files-Excluded, +ds repack in debian/watch).
+  * Build-Depends: add python3-setuptools (mspy/setup.py needs it; it was
+    only installed by chance on the build machine).
   * Standards-Version: 4.7.4.
 
  -- David <david@katalystnord.com>  Sat, 28 Nov 2026 06:52:55 +0100
