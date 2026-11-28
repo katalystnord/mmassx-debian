@@ -1,7 +1,15 @@
 #!/bin/sh
-# Runs inside debian:bookworm (see build.sh). Assembles an AppDir from the
-# same Debian packages the .deb depends on, then packs it with appimagetool.
+# Builds the mMassX AppImage. Runs inside debian:bookworm: locally through
+# appimage/build.sh, in CI as a container job. Debian 12 is deliberate: its
+# glibc (2.36) is old enough that the result runs on most current
+# distributions. Python, wxPython, numpy and pandas come from Debian's own
+# packages, copied into an AppDir with their dependencies.
+#
+# SRC is the mMassX source tree (read only), OUT where the AppImage goes.
 set -eu
+
+SRC=${SRC:-/src}
+OUT=${OUT:-/out}
 
 export DEBIAN_FRONTEND=noninteractive
 APPDIR=/build/AppDir
@@ -14,10 +22,9 @@ apt-get install -y -qq --no-install-recommends \
     libglib2.0-bin libgdk-pixbuf2.0-bin librsvg2-common shared-mime-info \
     adwaita-icon-theme dconf-gsettings-backend
 
-# Source: working tree plus the same quilt series the .deb applies.
-mkdir -p /build && cp -a /src /build/src && cd /build/src
-rm -rf build appimage .git
-for p in $(cat debian/patches/series); do patch -p1 -s < "debian/patches/$p"; done
+# Source: a clean copy of the tree, with the C extension built.
+rm -rf /build/src && mkdir -p /build && cp -a "$SRC" /build/src && cd /build/src
+rm -rf build dist .git
 (cd mspy && python3 setup.py -q build_ext --inplace && rm -rf build)
 
 # Dependency closure of the runtime packages, minus what the host must
@@ -41,42 +48,11 @@ for p in $pkgs; do
     done
 done
 
-# The application itself, laid out like the .deb: /usr/lib/mmassx.
+# The application itself: /usr/lib/mmassx, as in the Debian package.
 mkdir -p "$USR/lib/mmassx"
-cp -a mmass.py mspy gui configs readme.md changelog.md license.txt "$USR/lib/mmassx/"
+cp -a mmass.py precompute_ions_cache.py mspy gui configs readme.md changelog.md license.txt "User Guide.pdf" "$USR/lib/mmassx/"
+rm -f "$USR/lib/mmassx/mspy/calculations.pyd" "$USR/lib/mmassx/mspy/calculations.c" "$USR/lib/mmassx/mspy/setup.py"
 rm -rf "$USR/lib/mmassx/gui/images/msw" "$USR/lib/mmassx/gui/images/mac"
-
-# Some GTK images embed a bad sRGB profile; libpng warns about it and wx
-# turns the warning into a popup at startup. The app loads its images from
-# the base64 blobs in images_lib_gtk.py, so drop the iCCP chunk from those
-# (pixel data is untouched).
-python3 - "$USR/lib/mmassx/gui/images_lib_gtk.py" <<'PY'
-import base64, re, struct, sys
-
-def strip_iccp(d):
-    out, i = [d[:8]], 8
-    while i < len(d):
-        n = struct.unpack('>I', d[i:i+4])[0]
-        if d[i+4:i+8] != b'iCCP':
-            out.append(d[i:i+12+n])
-        i += 12 + n
-    return b''.join(out)
-
-def fix(m):
-    d = base64.b64decode(''.join(re.findall(r"b'([^']*)'", m.group(2))))
-    if b'iCCP' not in d:
-        return m.group(0)
-    enc = base64.b64encode(strip_iccp(d)).decode()
-    lines = [enc[i:i+76] for i in range(0, len(enc), 76)]
-    body = '\n'.join("    b'%s'" % l for l in lines)
-    return '%s = PyEmbeddedImage(\n%s\n)' % (m.group(1), body)
-
-path = sys.argv[1]
-src = open(path).read()
-new = re.sub(r"^(\w+) = PyEmbeddedImage\(\n((?:\s+b'[^']*'\n?)+)\)", fix, src, flags=re.M)
-assert new != src
-open(path, 'w').write(new)
-PY
 
 # Generated data the packages normally build in postinst/triggers.
 glib-compile-schemas "$USR/share/glib-2.0/schemas"
@@ -92,8 +68,10 @@ while read -r lib; do
     find "$USR/lib" -name "$lib" -print -delete
 done < /build/excludelist | sed 's/^/excluded: /'
 
-# Trim.
+# Trim. Setuid/setgid helpers (passwd, chsh, dbus launch helper) come in
+# with the dependency closure; they cannot work from an AppImage.
 find "$USR" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$APPDIR" -type f -perm /6000 -print -delete | sed 's/^/removed setuid: /'
 rm -rf "$USR/lib/python3.11/test" "$USR/lib/python3/dist-packages/pandas/tests" \
     "$USR/lib/python3/dist-packages/numpy/tests"
 
@@ -114,21 +92,41 @@ SHIM
 chmod +x "$USR/bin/xdg-open"
 
 # Desktop integration.
-cp /src/appimage/AppRun "$APPDIR/AppRun"
+cp "$SRC/appimage/AppRun" "$APPDIR/AppRun"
 chmod +x "$APPDIR/AppRun"
-cp /src/debian/mmassx.desktop "$APPDIR/mmassx.desktop"
-cp /src/gui/images/gtk/icon_256.png "$APPDIR/mmassx.png"
+cp "$SRC/linux/mmassx.desktop" "$APPDIR/mmassx.desktop"
+cp "$SRC/gui/images/gtk/icon_256.png" "$APPDIR/mmassx.png"
 for s in 16 32 48 128 256; do
     mkdir -p "$USR/share/icons/hicolor/${s}x${s}/apps"
-    cp /src/gui/images/gtk/icon_$s.png "$USR/share/icons/hicolor/${s}x${s}/apps/mmassx.png"
+    cp "$SRC/gui/images/gtk/icon_$s.png" "$USR/share/icons/hicolor/${s}x${s}/apps/mmassx.png"
 done
 desktop-file-validate "$APPDIR/mmassx.desktop"
 
-version=$(sed -n '1s/.*(\(.*\)).*/\1/p' /src/debian/changelog | sed 's/-[^-]*$//')
+# Self-check with the bundled Python only (no host Python on the path):
+# the C extension, numpy, pandas and wx load, and a digest gives the right
+# masses.
+env -i HOME=/tmp PATH=/usr/bin:/bin LD_LIBRARY_PATH="$USR/lib/x86_64-linux-gnu:$USR/lib" \
+    PYTHONHOME="$USR" PYTHONPATH="$USR/lib/python3/dist-packages:$USR/lib/python3.11:$USR/lib/mmassx" \
+    PYTHONNOUSERSITE=1 "$USR/bin/python3" - <<'PY'
+import numpy, pandas, wx
+import mspy.calculations
+from mspy import mod_proteo
+from mspy.obj_sequence import sequence
+from gui import config, libs
+peptides = mod_proteo.digest(sequence('AAKGGRPLLKCCR'), 'Trypsin')
+masses = {''.join(p.chain): round(p.mz(1)[0], 4) for p in peptides}
+# expected: residue masses + water + proton, worked out independently
+assert masses == {'AAK': 289.187, 'GGRPLLK': 740.4777, 'CCR': 381.1373}, masses
+assert len(libs.compounds) > 0
+print('self-check ok: mMassX', config.version, 'wx', wx.version(), 'numpy', numpy.__version__)
+PY
+
+version=$(sed -n "s/^version = '\(.*\)'/\1/p" "$SRC/gui/config.py")
 curl -fsSL -o /build/appimagetool \
     https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x /build/appimagetool
-out=/out/mMassX-$version-x86_64.AppImage
+mkdir -p "$OUT"
+out=$OUT/mMassX-$version-x86_64.AppImage
 ARCH=x86_64 /build/appimagetool --appimage-extract-and-run --no-appstream "$APPDIR" "$out"
 chown "${HOST_UID:-0}:${HOST_GID:-0}" "$out"
 ls -lh "$out"

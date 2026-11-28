@@ -28,8 +28,8 @@ import subprocess
 import re
 import random
 import mspy
-import socket
-import http.client
+import json
+import urllib.request
 import webbrowser
 import tempfile
 import wx
@@ -103,6 +103,22 @@ class mainFrame(wx.Frame):
         icons.AddIcon(images.lib['icon128'])
         icons.AddIcon(images.lib['icon256'])
         self.SetIcons(icons)
+
+        # SetIcons above only attaches icon pixel data to this window; it
+        # has no effect on what identifies the window to a taskbar/dock,
+        # which on GTK is GLib's "prgname". wx.App() unconditionally sets
+        # that to the running script's own filename ("mmass.py"), so
+        # without this override every desktop environment's dock shows a
+        # generic icon and a "mmass.py" tooltip instead of matching this
+        # app to its .desktop entry.
+        if wx.Platform == '__WXGTK__':
+            try:
+                import ctypes
+                libgtk = ctypes.CDLL('libgtk-3.so.0')
+                libgtk.g_set_prgname.argtypes = [ctypes.c_char_p]
+                libgtk.g_set_prgname(b'mmassx')
+            except Exception:
+                pass
         
         # init basics
         self.documents = []
@@ -620,7 +636,6 @@ class mainFrame(wx.Frame):
         help.Append(ID_helpTwitter, "Twitter Account...", "")
         help.AppendSeparator()
         help.Append(ID_helpCite, "Papers to Cite...", "")
-        help.Append(ID_helpDonate, "Make a Donation...", "")
         help.AppendSeparator()
         help.Append(ID_helpUpdate, "Check for Update", "")
         if wx.Platform != '__WXMAC__':
@@ -632,7 +647,6 @@ class mainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self.onLibraryLink, id=ID_helpForum)
         self.Bind(wx.EVT_MENU, self.onLibraryLink, id=ID_helpTwitter)
         self.Bind(wx.EVT_MENU, self.onLibraryLink, id=ID_helpCite)
-        self.Bind(wx.EVT_MENU, self.onLibraryLink, id=ID_helpDonate)
         self.Bind(wx.EVT_MENU, self.onHelpUpdate, id=ID_helpUpdate)
         self.Bind(wx.EVT_MENU, self.onHelpAbout, id=ID_helpAbout)
         
@@ -3251,7 +3265,6 @@ class mainFrame(wx.Frame):
             ID_helpForum: 'mMassForum',
             ID_helpTwitter: 'mMassTwitter',
             ID_helpCite: 'mMassCite',
-            ID_helpDonate: 'mMassDonate',
             ID_linksBiomedMSTools: 'biomedmstools',
             ID_linksBLAST: 'blast',
             ID_linksClustalW: 'clustalw',
@@ -3340,14 +3353,12 @@ class mainFrame(wx.Frame):
         """Open User's Guide PDF."""
         
         # get path
+        # shipped next to the default configs folder: the application
+        # folder, or share/mmassx for a pip install
         if sys.platform == 'darwin':
             path = ''
         else:
-            path = os.path.sep
-            for folder in os.path.dirname(os.path.realpath(__file__)).split(os.path.sep)[:-1]:
-                tmp = os.path.join(path, folder)
-                if os.path.isdir(tmp):
-                    path = tmp
+            path = os.path.dirname(config.defaultConfdir)
         
         path = os.path.join(path, "User Guide.pdf")
         
@@ -3395,7 +3406,7 @@ class mainFrame(wx.Frame):
                 title = 'Different stable version of mMass is available.'
                 message = "Version %s is the latest stable version available for download.\nYou are currently using test version %s (%s)." % (config.main['updatesAvailable'], config.version, config.nightbuild)
             else:
-                title = 'A newer version of mMass is available from mMass.org'
+                title = 'A newer version of mMassX is available'
                 message = "Version %s is now available for download.\nYou are currently using version %s." % (config.main['updatesAvailable'], config.version)
             buttons = [(ID_helpWhatsNew, "What's New", -1, False, 15), (wx.ID_CANCEL, "Ask Again Later", -1, False, 15), (ID_helpDownload, "Upgrade Now", -1, True, 0)]
             dlg = mwx.dlgMessage(self, title, message, buttons)
@@ -3731,7 +3742,7 @@ class mainFrame(wx.Frame):
     def runDocumentXYParser(self, rawData, dataType='profile'):
         """Parse XY data and make new document."""
         
-        pattern = re.compile('^([-0-9\.eE+]+)[ \t]*(;|,)?[ \t]*([-0-9\.eE+]*)$')
+        pattern = re.compile('^([-0-9\\.eE+]+)[ \t]*(;|,)?[ \t]*([-0-9\\.eE+]*)$')
         
         # read lines
         data = []
@@ -4188,33 +4199,28 @@ class mainFrame(wx.Frame):
     
     
     def getAvailableUpdates(self):
-        """Check for available updates."""
+        """Check GitHub for the latest mMassX release."""
         
-        # get latest version available
-        socket.setdefaulttimeout(5)
-        conn = http.client.HTTPConnection('www.mmass.org')
+        # the old mmass.org update service is gone (the domain is parked),
+        # so ask the GitHub releases API; nothing about this machine is sent
+        request = urllib.request.Request(config.links['mMassLatestRelease'], headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'mMassX'})
         try:
-            conn.connect()
-            url = '/update.php?version=%s&platform=%s' % (config.version, platform.platform())
-            conn.request('GET', url)
-            response = conn.getresponse()
-        except:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            available = config.parseVersion(data['tag_name'])
+        except Exception:
             return False
         
-        if response.status == 200:
-            data = response.read()
-            conn.close()
-        else:
-            conn.close()
+        if available is None:
             return False
         
-        # check version
-        if re.match('^([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})$', data):
-            config.main['updatesAvailable'] = data
-            config.main['updatesChecked'] = time.strftime("%Y%m%d", time.localtime())
-            return True
+        # only report a release newer than this one
+        if available > config.parseVersion(config.version):
+            config.main['updatesAvailable'] = '.'.join(str(x) for x in available)
         else:
-            return False
+            config.main['updatesAvailable'] = config.version
+        config.main['updatesChecked'] = time.strftime("%Y%m%d", time.localtime())
+        return True
     # ----
     
     
@@ -4330,7 +4336,7 @@ class mainFrame(wx.Frame):
         
         # updates are available
         elif config.main['updatesEnabled'] and config.main['updatesAvailable'] and config.main['updatesAvailable'] != config.version:
-            title = 'A newer version of mMass is available from mMass.org'
+            title = 'A newer version of mMassX is available'
             message = "Version %s is now available for download.\nYou are currently using version %s." % (config.main['updatesAvailable'], config.version)
             buttons = [(ID_helpWhatsNew, "What's New", -1, False, 15), (wx.ID_CANCEL, "Ask Again Later", -1, False, 15), (ID_helpDownload, "Upgrade Now", -1, True, 0)]
             dlg = mwx.dlgMessage(self, title, message, buttons)

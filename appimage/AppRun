@@ -10,19 +10,6 @@ LIB=$USR/lib/x86_64-linux-gnu
 # LD_LIBRARY_PATH is pointed at the bundle: bundled libraries are older than
 # the host's and break host binaries ("version LIBSYSTEMD_254 not found").
 
-# mmass.py resolves its submodules relative to the current directory, so it
-# has to run from its own directory. That would break relative file paths
-# given on the command line, so make them absolute first.
-orig_pwd=$(pwd)
-for arg in "$@"; do
-    case $arg in
-        /*) ;;
-        *) [ -e "$arg" ] && arg=$orig_pwd/$arg ;;
-    esac
-    set -- "$@" "$arg"
-    shift
-done
-
 # gdk-pixbuf's loader cache records absolute paths; rewrite them for
 # wherever this AppImage is mounted this time.
 cache_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/mmassx-appimage.XXXXXX")
@@ -46,5 +33,5 @@ export GTK_PATH=$LIB/gtk-3.0
 export GIO_MODULE_DIR=$LIB/gio/modules
 export GSETTINGS_SCHEMA_DIR=$USR/share/glib-2.0/schemas
 
-cd "$USR/lib/mmassx"
-python3 mmass.py "$@"
+# not exec: the trap above removes the loader cache when mMassX exits
+python3 "$USR/lib/mmassx/mmass.py" "$@"

@@ -2,7 +2,12 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: mmassx
 Upstream-Contact: SCIENCE-OPEN <https://github.com/SCIENCE-OPEN/mmassx/issues>
 Source: https://github.com/SCIENCE-OPEN/mmassx
+Files-Excluded: mspy/calculations.pyd
 Comment:
+ mspy/calculations.pyd, a prebuilt Windows binary of the calculations
+ extension, is removed from the upstream tarball (+ds); the package builds
+ the extension from mspy/calculations.c.
+ .
  mMassX continues the gyellen fork of mMass (https://github.com/gyellen/mMass),
  itself based on the original mMass v5.5.0 by Martin Strohalm
  (https://github.com/xxao/mMass). This is the same upstream lineage that was

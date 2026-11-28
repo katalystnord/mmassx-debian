@@ -429,6 +429,10 @@ def normalize(signal):
     # check signal data
     if len(signal) == 0:
         return numpy.array([])
+
+    # avoid division by zero for an empty-intensity signal
+    if numpy.max(signal[:, 1]) == 0:
+        return signal.copy()
     
     # offset signal
     return calculations.signal_normalize(signal)
@@ -538,14 +542,14 @@ def savgol(signal, window, cycles=1, order=3):
     # coeficients
     orderRange = range(order+1)
     halfWindow = (window-1) // 2
-    b = numpy.mat([[k**i for i in orderRange] for k in range(-halfWindow, halfWindow+1)])
-    m = numpy.linalg.pinv(b).A[0]
+    b = numpy.array([[k**i for i in orderRange] for k in range(-halfWindow, halfWindow+1)], dtype=float)
+    m = numpy.linalg.pinv(b)[0]
     window = len(m)
     halfWindow = (window-1) // 2
     
     # precompute the offset values for better performance
     offsets = range(-halfWindow, halfWindow+1)
-    offsetData = zip(offsets, m)
+    offsetData = list(zip(offsets, m))
     
     # smooth the data
     while cycles:

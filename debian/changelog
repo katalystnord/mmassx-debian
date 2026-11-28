@@ -1,3 +1,28 @@
+mmassx (6.0.1+git20261128.ddd4afe-1) UNRELEASED; urgency=medium
+
+  * New upstream snapshot (master plus the Katalyst Nord series prepared
+    for it, commit ddd4afe).
+    - Python 3 fixes: sequence digest and fragmentation, Envelope Fit,
+      opening mzML/mzXML/mzData/MGF files, mSD documents losing their
+      spectrum on save, Savitzky-Golay smoothing on numpy 2.
+    - Runs from any directory, default libraries are set up in ~/.mmass,
+      the single-instance server listens on localhost only, the update
+      check uses the GitHub releases API.
+    - Upstream test suite, desktop file and AppImage build.
+  * Drop all eight patches, applied upstream (PR #2).
+  * Run the upstream test suite in dh_auto_test.
+  * debian/mmassx.wrapper: no need to cd into /usr/lib/mmassx any more.
+  * Install mmassx-precompute-ions, which fills the Compounds Search ion
+    cache.
+  * Use upstream's desktop file (linux/mmassx.desktop).
+  * python3-pandas: Depends -> Suggests; only an optional scripting helper
+    uses it.
+  * Exclude the prebuilt Windows binary mspy/calculations.pyd from the
+    source (Files-Excluded, +ds repack in debian/watch).
+  * Standards-Version: 4.7.4.
+
+ -- David <david@katalystnord.com>  Sat, 28 Nov 2026 06:52:55 +0100
+
 mmassx (6.0.1-1) UNRELEASED; urgency=medium
 
   * Initial packaging, reintroducing mass spectrometry analysis
