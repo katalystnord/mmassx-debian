@@ -1,7 +1,7 @@
-mmassx (6.0.1+git20261128.ddd4afe-1) UNRELEASED; urgency=medium
+mmassx (6.0.1+git20261128.b1e521d-1) UNRELEASED; urgency=medium
 
   * New upstream snapshot (master plus the Katalyst Nord series prepared
-    for it, commit ddd4afe).
+    for it, commit b1e521d).
     - Python 3 fixes: sequence digest and fragmentation, Envelope Fit,
       opening mzML/mzXML/mzData/MGF files, mSD documents losing their
       spectrum on save, Savitzky-Golay smoothing on numpy 2.
