@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<mMassCompounds version="1.0">
+  <!-- Empty in this package. Upstream's library is data from the Human
+       Metabolome Database (HMDB), licensed CC BY-NC 4.0, which Debian
+       packages cannot carry. Import a library from Compounds Search, or
+       build one from HMDB with upstream's datasets/ scripts. -->
+</mMassCompounds>

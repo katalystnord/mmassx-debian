@@ -18,6 +18,13 @@ echo "installed $(dpkg-query -W -f '${Package} ${Version}' mmassx) on $PRETTY_NA
 # The C extension loads with the distribution's Python
 (cd /usr/lib/mmassx && python3 -c 'import mspy.calculations')
 
+# Upstream's HMDB compound library (CC BY-NC) must not be in the package:
+# the shipped library has no compounds
+if grep -q '<compound ' /usr/lib/mmassx/configs/compounds.xml; then
+    echo "FAIL: the package contains a compound library"
+    exit 1
+fi
+
 work=$(mktemp -d)
 mkdir "$work/home"
 set +e

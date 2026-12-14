@@ -34,6 +34,9 @@ override_dh_auto_clean:
 override_dh_auto_install:
 	dh_installdirs usr/lib/$(PACKAGE) usr/bin usr/share/applications usr/share/icons/hicolor/16x16/apps usr/share/icons/hicolor/32x32/apps usr/share/icons/hicolor/48x48/apps usr/share/icons/hicolor/128x128/apps usr/share/icons/hicolor/256x256/apps
 	cp -a mmass.py precompute_ions_cache.py mspy gui configs $(PKGDIR)/usr/lib/$(PACKAGE)/
+	# upstream's compound library is HMDB data under CC BY-NC (see
+	# debian/copyright); ship an empty library instead
+	install -m 644 debian/compounds.xml $(PKGDIR)/usr/lib/$(PACKAGE)/configs/compounds.xml
 	# Windows-only prebuilt extension and build inputs, not needed at runtime
 	rm -f $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/calculations.pyd $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/calculations.c $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/setup.py
 	# the program uses the images embedded in gui/images_lib_*.py; the PNGs

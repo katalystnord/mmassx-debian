@@ -18,6 +18,11 @@ and install it with apt, which also installs what it needs:
 | `~ubuntu26.04_amd64.deb` | Ubuntu 26.04 LTS |
 
 Then start it from the applications menu, or run `mmassx`.
+
+The compound library for Compounds Search starts empty. Upstream's library is
+data from the Human Metabolome Database (HMDB), whose licence (CC BY-NC 4.0)
+does not allow it in these packages. You can import a library in Compounds
+Search, or build one from HMDB yourself with upstream's `datasets/` scripts.
 For other Linux distributions, use the AppImage from the
 [mMassX releases](https://github.com/SCIENCE-OPEN/mmassx/releases).
 
