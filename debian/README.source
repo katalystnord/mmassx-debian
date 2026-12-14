@@ -26,13 +26,17 @@ Layout
    debian/watch).
  * dh_auto_test runs upstream's pytest suite; it needs no display.
 
-Upstream snapshots
-------------------
+Repository layout and automatic builds
+--------------------------------------
 
-Until upstream tags the release after v6.0.1, the package is built from a
-git snapshot of upstream master (version 6.0.1+gitYYYYMMDD.<commit>), with
-no patches: everything this package needed is upstream. When a release
-is tagged, package the tag and drop the +git version.
+This repository holds only debian/ (plus build-deb.sh, test-deb.sh and a
+GitHub Actions workflow), not the upstream source. The workflow checks
+upstream's tags daily; for each new release from 6.1.0 on it checks out the
+tag, builds a binary package per supported distribution (versions like
+6.1.0-1~debian13), installs and starts each on a clean container, and
+publishes them as a GitHub release of this repository. See README.md.
+
+The package carries no patches: everything it needs is upstream.
 
 Known gaps before an upload
 ---------------------------

@@ -1,0 +1,183 @@
+name: Build .deb packages
+
+# Once a day, look for a new release tag of upstream mMassX
+# (SCIENCE-OPEN/mmassx). For a tag that has no release here yet, build the
+# .deb for each distribution below, install and start each one on a clean
+# system, and publish them together as a release of this repository.
+#
+# Run by hand (Actions, "Build .deb packages", Run workflow) to rebuild the
+# latest tag, or to test any upstream branch or commit: a build of something
+# other than a tag is kept as a workflow artifact and never published.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Upstream tag, branch or commit (empty: the latest tag)"
+        required: false
+        default: ""
+      rebuild:
+        description: "Publish again even if this tag already has a release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM: SCIENCE-OPEN/mmassx
+  # The first upstream release this packaging builds (it needs the Linux
+  # files and tests that came after v6.0.1). Older tags are ignored.
+  MIN_VERSION: "6.1.0"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          REBUILD: ${{ inputs.rebuild }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          latest=$(git ls-remote --tags --refs "https://github.com/$UPSTREAM.git" \
+            | sed -n 's|.*refs/tags/\(v\{0,1\}[0-9][0-9.]*\)$|\1|p' | sort -V | tail -n 1)
+          echo "latest upstream tag: $latest"
+          if [ -z "$INPUT_REF" ] && [ "$(printf '%s\n%s\n' "$MIN_VERSION" "${latest#v}" | sort -V | head -n 1)" != "$MIN_VERSION" ]; then
+            echo "no upstream release from $MIN_VERSION on yet, nothing to build"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ref=${INPUT_REF:-$latest}
+          if git ls-remote --exit-code --tags "https://github.com/$UPSTREAM.git" "refs/tags/$ref" >/dev/null; then
+            is_tag=true
+            version=${ref#v}
+          else
+            # a branch or commit: a snapshot version that sorts below the next tag
+            is_tag=false
+            version="${latest#v}+git$(date -u +%Y%m%d)"
+          fi
+          publish=false
+          build=true
+          if [ "$is_tag" = true ]; then
+            if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ "$REBUILD" != true ]; then
+              echo "v$version is already published here"
+              [ "$EVENT" = schedule ] && build=false
+            else
+              publish=true
+            fi
+          fi
+          echo "ref=$ref version=$version publish=$publish build=$build"
+          {
+            echo "ref=$ref"
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:trixie", "ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: packaging
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.plan.outputs.ref }}
+          path: upstream
+
+      - name: Build (runs the upstream test suite)
+        run: sh packaging/build-deb.sh upstream "${{ needs.plan.outputs.version }}" out
+
+      - name: Name the artifact
+        id: name
+        run: echo "name=deb-$(echo '${{ matrix.image }}' | tr ':.' '--')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: out/*.deb
+          if-no-files-found: error
+
+  # Install each .deb on a clean system of its own distribution and start it
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:trixie", "ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the artifact
+        id: name
+        run: echo "name=deb-$(echo '${{ matrix.image }}' | tr ':.' '--')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: deb
+
+      - name: Install and start
+        run: sh test-deb.sh deb/*.deb
+
+  publish:
+    needs: [plan, test]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          path: deb
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REF: ${{ needs.plan.outputs.ref }}
+        run: |
+          set -eu
+          ls -l deb
+          cat > notes.md <<EOF
+          mMassX $VERSION, built from upstream tag [$REF](https://github.com/$UPSTREAM/releases/tag/$REF), packaged for Debian and Ubuntu.
+
+          Download the file for your system and install it with apt, which also installs what it needs:
+
+              sudo apt install ./mmassx_<version>_amd64.deb
+
+          | File ends in | For |
+          |---|---|
+          | \`~debian13_amd64.deb\` | Debian 13 (trixie) |
+          | \`~ubuntu24.04_amd64.deb\` | Ubuntu 24.04 LTS |
+          | \`~ubuntu26.04_amd64.deb\` | Ubuntu 26.04 LTS |
+
+          Each package was installed and started on a clean system of its distribution before this release was published.
+          EOF
+          if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" deb/*.deb --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "v$VERSION" deb/*.deb -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "mMassX $VERSION for Debian and Ubuntu" --notes-file notes.md
+          fi
