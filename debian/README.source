@@ -41,8 +41,10 @@ The package carries no patches: everything it needs is upstream.
 Known gaps before an upload
 ---------------------------
 
- * The User Guide PDF is not installed (it has no source in the tree);
-   Help > User's Guide therefore says the PDF is missing.
+ * The User Guide PDF is installed in /usr/lib/mmassx, where Help > User's
+   Guide opens it. The tree has only the PDF (as did xxao/mMass and
+   gyellen/mMass). Whether Debian needs anything more for it has not been
+   checked.
  * Awaiting Debichem team review before targeting an actual Debian
    upload; team maintenance under https://salsa.debian.org/debichem-team/
    is the eventual home for this if they agree to take it on.

@@ -25,6 +25,9 @@ if grep -q '<compound ' /usr/lib/mmassx/configs/compounds.xml; then
     exit 1
 fi
 
+# Help > User's Guide needs the PDF next to the configs folder
+test -f "/usr/lib/mmassx/User Guide.pdf" || { echo "FAIL: User Guide.pdf missing"; exit 1; }
+
 work=$(mktemp -d)
 mkdir "$work/home"
 set +e

@@ -33,9 +33,8 @@ apt-get install -y -qq --no-install-recommends \
 rm -rf "$src/debian"
 cp -a "$here/debian" "$src/debian"
 # Files-Excluded in debian/copyright: the Windows-only prebuilt
-# extension, the HMDB compound library (CC BY-NC) and the User Guide PDF
-# (no source)
-rm -f "$src/mspy/calculations.pyd" "$src/configs/compounds.xml" "$src/User Guide.pdf"
+# extension and the HMDB compound library (CC BY-NC)
+rm -f "$src/mspy/calculations.pyd" "$src/configs/compounds.xml"
 
 # A changelog entry for this build, on top of the packaging history
 {

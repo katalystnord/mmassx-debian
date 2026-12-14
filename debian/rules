@@ -37,6 +37,8 @@ override_dh_auto_install:
 	# upstream's compound library is HMDB data under CC BY-NC (see
 	# debian/copyright); ship an empty library instead
 	install -m 644 debian/compounds.xml $(PKGDIR)/usr/lib/$(PACKAGE)/configs/compounds.xml
+	# Help > User's Guide opens the PDF next to the configs folder
+	install -m 644 "User Guide.pdf" "$(PKGDIR)/usr/lib/$(PACKAGE)/User Guide.pdf"
 	# Windows-only prebuilt extension and build inputs, not needed at runtime
 	rm -f $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/calculations.pyd $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/calculations.c $(PKGDIR)/usr/lib/$(PACKAGE)/mspy/setup.py
 	# the program uses the images embedded in gui/images_lib_*.py; the PNGs
